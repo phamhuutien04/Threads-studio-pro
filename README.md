@@ -123,7 +123,7 @@ flowchart LR
 ### 1. Clone dự án & Cài đặt thư viện
 
 ```powershell
-git clone https://github.com/K07VN/threadstudio.git
+git clone https://github.com/phamhuutien04/Threads-studio-pro
 cd threadstudio
 
 # Cài đặt CapCut TTS API & toàn bộ gói phụ thuộc của Threads Studio Pro
