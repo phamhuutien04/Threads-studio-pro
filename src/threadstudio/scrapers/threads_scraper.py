@@ -60,7 +60,7 @@ def is_spam_comment(text: str) -> bool:
 
 def open_threads_login_session(profile_dir: Path) -> None:
     """Launch a visible Chromium window with persistent profile so user can log into Threads."""
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     profile_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
@@ -71,11 +71,25 @@ def open_threads_login_session(profile_dir: Path) -> None:
             args=["--disable-blink-features=AutomationControlled"],
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
-        page.goto("https://www.threads.com/login", wait_until="domcontentloaded")
-        # Wait until the user closes the browser window after signing in
         try:
+            try:
+                response = page.goto("https://www.threads.com/login", wait_until="domcontentloaded")
+                limited = response is not None and response.status == 429
+            except PlaywrightError as exc:
+                if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(exc):
+                    raise
+                limited = True
+            if limited:
+                # Chromium can throw before returning the 429 response. Keep the
+                # visible window open so the user can retry after the limit expires.
+                page.set_content(
+                    '<meta charset="utf-8"><h2>Threads đang giới hạn truy cập (HTTP 429)</h2>'
+                    '<p>Hãy đợi một lúc rồi mở lại trang đăng nhập trong cửa sổ này.</p>'
+                    '<a href="https://www.threads.com/login">Thử mở Threads</a>'
+                )
+            # Wait until the user closes the browser window after signing in.
             page.wait_for_event("close", timeout=600_000)
-        except Exception:
+        except PlaywrightTimeoutError:
             pass
         finally:
             try:
