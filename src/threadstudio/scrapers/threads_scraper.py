@@ -59,33 +59,34 @@ def is_spam_comment(text: str) -> bool:
 
 
 def open_threads_login_session(profile_dir: Path) -> None:
-    """Launch a visible Chromium window with persistent profile so user can log into Threads."""
+    """Launch visible Chrome with a dedicated persistent profile for Threads login."""
     from playwright.sync_api import Error as PlaywrightError, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
     profile_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             user_data_dir=str(profile_dir),
+            channel="chrome",
             headless=False,
             viewport={"width": 1100, "height": 820},
             args=["--disable-blink-features=AutomationControlled"],
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:
-            try:
-                response = page.goto("https://www.threads.com/login", wait_until="domcontentloaded")
-                limited = response is not None and response.status == 429
-            except PlaywrightError as exc:
-                if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(exc):
-                    raise
-                limited = True
-            if limited:
-                # Chromium can throw before returning the 429 response. Keep the
-                # visible window open so the user can retry after the limit expires.
+            for target in ("https://www.threads.com/login", "https://www.threads.com/"):
+                try:
+                    response = page.goto(target, wait_until="domcontentloaded")
+                    if response is None or response.status < 400:
+                        break
+                except PlaywrightError as exc:
+                    if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(exc):
+                        raise
+            else:
                 page.set_content(
-                    '<meta charset="utf-8"><h2>Threads đang giới hạn truy cập (HTTP 429)</h2>'
-                    '<p>Hãy đợi một lúc rồi mở lại trang đăng nhập trong cửa sổ này.</p>'
-                    '<a href="https://www.threads.com/login">Thử mở Threads</a>'
+                    '<meta charset="utf-8"><h2>Không mở được Threads trong phiên Chrome của ứng dụng</h2>'
+                    '<p>Cửa sổ này dùng hồ sơ riêng. Hãy thử mở trang Threads ở đây, '
+                    'đăng nhập và xử lý thông báo mà trang hiển thị.</p>'
+                    '<a href="https://www.threads.com/">Mở Threads</a>'
                 )
             # Wait until the user closes the browser window after signing in.
             page.wait_for_event("close", timeout=600_000)
@@ -118,9 +119,9 @@ def scrape_threads_url(
         if use_persistent:
             ctx = p.chromium.launch_persistent_context(
                 user_data_dir=str(profile_dir),
+                channel="chrome",
                 headless=True,
                 viewport={"width": 1280, "height": 1600},
-                user_agent=user_agent,
                 args=["--disable-blink-features=AutomationControlled"],
             )
         else:
