@@ -81,13 +81,6 @@ def open_threads_login_session(profile_dir: Path) -> None:
                 except PlaywrightError as exc:
                     if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(exc):
                         raise
-            else:
-                page.set_content(
-                    '<meta charset="utf-8"><h2>Không mở được Threads trong phiên Chrome của ứng dụng</h2>'
-                    '<p>Cửa sổ này dùng hồ sơ riêng. Hãy thử mở trang Threads ở đây, '
-                    'đăng nhập và xử lý thông báo mà trang hiển thị.</p>'
-                    '<a href="https://www.threads.com/">Mở Threads</a>'
-                )
             # Wait until the user closes the browser window after signing in.
             page.wait_for_event("close", timeout=600_000)
         except PlaywrightTimeoutError:
