@@ -4,12 +4,40 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+import random
 import re
+from email.utils import parsedate_to_datetime
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlsplit
 import urllib.request
 
 from ..core.models import CommentMode, SegmentItem
+
+_USER_AGENTS = tuple(
+    f"Mozilla/5.0 ({platform}) AppleWebKit/537.36 "
+    f"(KHTML, like Gecko) Chrome/{version}.0.0.0 Safari/537.36"
+    for platform in (
+        "Windows NT 10.0; Win64; x64",
+        "X11; Linux x86_64",
+        "Macintosh; Intel Mac OS X 10_15_7",
+    )
+    for version in range(131, 141)
+)
+
+
+def _retry_after_seconds(value: str | None) -> int:
+    """Honor a server's Retry-After header, with a bounded wait."""
+    if not value:
+        return 60
+    try:
+        seconds = int(value)
+    except ValueError:
+        try:
+            seconds = int((parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return 60
+    return max(1, min(seconds, 120))
 
 _SPAM_PATTERNS = re.compile(
     r"(shopee\.vn|shope\.ee|s\.shopee|lazada\.vn|tiktok\.com/@|bio\s+link|link\s+mua|giỏ\s+hàng|aff|pass\s+đồ)",
@@ -69,6 +97,7 @@ def scrape_threads_url(
 
     media_cache_dir.mkdir(parents=True, exist_ok=True)
     captured_payloads: list[Any] = []
+    user_agent = random.choice(_USER_AGENTS)
 
     with sync_playwright() as p:
         use_persistent = (profile_dir / "Default").exists() or any(profile_dir.glob("*Cookie*"))
@@ -77,6 +106,7 @@ def scrape_threads_url(
                 user_data_dir=str(profile_dir),
                 headless=True,
                 viewport={"width": 1280, "height": 1600},
+                user_agent=user_agent,
                 args=["--disable-blink-features=AutomationControlled"],
             )
         else:
@@ -84,10 +114,7 @@ def scrape_threads_url(
             ctx = browser.new_context(
                 viewport={"width": 1280, "height": 1600},
                 locale="vi-VN",
-                user_agent=(
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-                ),
+                user_agent=user_agent,
             )
 
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -101,7 +128,15 @@ def scrape_threads_url(
                     pass
 
         page.on("response", _on_response)
-        page.goto(url.strip(), wait_until="domcontentloaded", timeout=45_000)
+        response = page.goto(url.strip(), wait_until="domcontentloaded", timeout=45_000)
+        if response is not None and response.status == 429:
+            page.wait_for_timeout(_retry_after_seconds(response.headers.get("retry-after")) * 1000)
+            response = page.reload(wait_until="domcontentloaded", timeout=45_000)
+            if response is not None and response.status == 429:
+                raise RuntimeError(
+                    "Threads đang giới hạn truy cập (HTTP 429). Hãy tạm dừng rồi thử lại sau; "
+                    "nếu dùng tài khoản, hãy đăng nhập Threads trong ứng dụng."
+                )
         page.wait_for_timeout(2500)
 
         # Scroll 3 times to load additional comment threads
