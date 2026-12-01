@@ -76,11 +76,18 @@ def open_threads_login_session(profile_dir: Path) -> None:
             for target in ("https://www.threads.com/login", "https://www.threads.com/"):
                 try:
                     response = page.goto(target, wait_until="domcontentloaded")
+                    if response is not None and response.status == 429:
+                        # A second navigation immediately after rate limiting
+                        # only adds another request to the same browser profile.
+                        break
                     if response is None or response.status < 400:
                         break
                 except PlaywrightError as exc:
                     if "ERR_HTTP_RESPONSE_CODE_FAILURE" not in str(exc):
                         raise
+                    # Chrome may show its own HTTP error page without returning
+                    # a response. Leave it visible for the user to inspect.
+                    break
             # Wait until the user closes the browser window after signing in.
             page.wait_for_event("close", timeout=600_000)
         except PlaywrightTimeoutError:
